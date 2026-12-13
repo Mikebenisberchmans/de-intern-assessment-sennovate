@@ -1,0 +1,29 @@
+name: Data Engineer Auto-Grader
+on: [push, pull_request]
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -v
+      - run: |
+          python mock_api.py &
+          SERVER_PID=$!
+          sleep 2
+          python pipeline.py
+          python pipeline.py
+          kill $SERVER_PID || true
+          python -c "
+          import sqlite3
+          conn = sqlite3.connect('assets.db')
+          count = conn.execute('SELECT COUNT(*) FROM cloud_assets').fetchone()[0]
+          assert count == 4, f'Expected 4 unique assets, got {count}'
+          blob = ' '.join(str(r[0]) for r in conn.execute('SELECT raw_metadata FROM cloud_assets').fetchall())
+          for s in ['sk-live-', 'alice.admin@acme.com', 'bob.ops@beta.io', 'tok_secret_xyz123']:
+              assert s not in blob, f'Leaked sensitive data: {s}'
+          print('E2E Verification PASSED!')
+          "
